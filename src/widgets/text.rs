@@ -12,7 +12,13 @@ pub struct TextField {
     pub mask: Option<String>,
 }
 
-impl InputField<String> for TextField {
+impl TextField {
+    pub fn get_value(&self) -> String {
+        self.input.value().to_string()
+    }
+}
+
+impl InputField for TextField {
     fn handle_event(&mut self, focus_index: u8, event: &Event) {
         if self.index == focus_index {
             self.input.handle_event(event);
@@ -41,10 +47,6 @@ impl InputField<String> for TextField {
             let x = self.input.visual_cursor().max(scroll) - scroll + 1;
             frame.set_cursor_position((area.x + x as u16, area.y + 1))
         };
-    }
-
-    fn get_value(&self) -> String {
-        self.input.value().to_string()
     }
 }
 

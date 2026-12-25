@@ -6,10 +6,9 @@ use ratatui::{
     widgets::{Block, BorderType},
 };
 
-pub trait InputField<T> {
+pub trait InputField {
     fn handle_event(&mut self, focus_index: u8, event: &Event);
     fn render(&self, frame: &mut Frame, focus_index: &u8, area: Rect);
-    fn get_value(&self) -> T;
 
     fn base_style(&self, is_focused: bool) -> Style {
         if is_focused {

@@ -1,7 +1,7 @@
 use crate::auth::{AuthError, Login, LoginEvent, LoginRequest};
 use crate::state::FerriteState;
 use crate::util::Session;
-use crate::widgets::{select::SelectField, text::TextField, widget::InputField};
+use crate::widgets::{select::SelectField, text::TextField};
 use tui_input::Input;
 
 const PASSWORD_LABEL: &str = "Password";
@@ -63,12 +63,14 @@ impl AppState {
                 index: 0,
                 items: sessions,
                 transform: |s: &Session| s.name.clone(),
+                placeholder: String::from("No sessions found"),
             },
             username: SelectField {
                 index: 1,
                 label: String::from("Username"),
                 items: users,
                 transform: |s: &String| s.clone(),
+                placeholder: String::from("No users found"),
                 selected_idx: last_user.unwrap_or(0),
             },
             password: TextField {
@@ -103,9 +105,16 @@ impl AppState {
             }
             AuthState::Authenticating | AuthState::Cancelling => {}
             AuthState::None | AuthState::Failed(_) => {
-                let session = self.session.get_value();
+                let (Some(username), Some(session)) =
+                    (self.username.selected().cloned(), self.session.selected())
+                else {
+                    self.auth_state = AuthState::Failed(AuthError::InvalidSession(
+                        "there is no user or no session to log in to".into(),
+                    ));
+                    return;
+                };
                 let request = LoginRequest {
-                    username: self.username.get_value(),
+                    username,
                     password: self.password.get_value(),
                     cmd: session.command(),
                     env: session.environment(),

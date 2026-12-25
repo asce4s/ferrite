@@ -12,7 +12,6 @@ use crate::event::{Action, handle_event};
 use crate::state::{FerriteState, load_state, save_state, state_path};
 use crate::ui::render;
 use crate::util::{get_login_users, read_sessions};
-use crate::widgets::widget::InputField;
 use color_eyre::Result;
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event as term_event;
@@ -113,8 +112,8 @@ fn run(mut terminal: DefaultTerminal, app_state: &mut AppState) -> Result<()> {
 
 fn remember_login(app_state: &AppState) {
     let state = FerriteState {
-        last_user: Some(app_state.username.get_value()),
-        last_session: Some(app_state.session.get_value().name),
+        last_user: app_state.username.selected().cloned(),
+        last_session: app_state.session.selected().map(|s| s.name.clone()),
         version: 1,
     };
     if let Err(e) = save_state(&state, state_path()) {

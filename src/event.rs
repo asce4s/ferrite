@@ -64,7 +64,6 @@ mod tests {
     use crate::auth::AuthError;
     use crate::state::FerriteState;
     use crate::util::Session;
-    use crate::widgets::widget::InputField;
     use ratatui::crossterm::event::KeyEvent;
 
     fn app() -> AppState {
@@ -113,5 +112,22 @@ mod tests {
         press(&mut app_state, KeyCode::Enter);
         press(&mut app_state, KeyCode::Char('x'));
         assert_eq!(app_state.password.get_value(), "");
+    }
+
+    #[test]
+    fn logging_in_with_nothing_to_choose_shows_an_error() {
+        let mut app_state = AppState::new(
+            Vec::new(),
+            Vec::new(),
+            "host".to_string(),
+            FerriteState::default(),
+        );
+        app_state.focus_index = 2;
+        press(&mut app_state, KeyCode::Left);
+        press(&mut app_state, KeyCode::Enter);
+        assert!(matches!(
+            app_state.auth_state,
+            AuthState::Failed(AuthError::InvalidSession(_))
+        ));
     }
 }
