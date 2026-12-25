@@ -17,6 +17,7 @@ use ratatui::crossterm::event as term_event;
 use ratatui::{DefaultTerminal, Terminal, backend::Backend};
 use rustix::process::{DumpableBehavior, set_dumpable_behavior};
 use std::io::{Write, stdout};
+use std::os::unix::net::UnixDatagram;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -116,8 +117,20 @@ fn remember_login(app_state: &AppState) {
         version: 1,
     };
     if let Err(e) = save_state(&state, state_path()) {
-        eprintln!("Warning: Failed to save state to {:?}: {e}", state_path());
+        log_warning(&format!(
+            "cannot remember this login in {}: {e}",
+            state_path().display()
+        ));
     }
+}
+
+/// Write to the system log. The terminal belongs to the login screen, so nobody
+/// would see a message there.
+fn log_warning(message: &str) {
+    // 36 is "warning" from a system service. Without a system log there is
+    // nowhere left to report to.
+    let _ = UnixDatagram::unbound()
+        .and_then(|log| log.send_to(format!("<36>ferrite: {message}").as_bytes(), "/dev/log"));
 }
 
 #[cfg(test)]

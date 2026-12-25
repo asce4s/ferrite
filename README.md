@@ -17,7 +17,7 @@ Ferrite provides a clean, keyboard-driven TUI for authenticating users and start
 - 🔐 Secure password input with masking
 - 📋 Automatic session discovery (Wayland and X11)
 - 👤 Automatic user discovery from `/etc/passwd`
-- ⌨️ Keyboard navigation (Up/Down arrows, Enter, Esc)
+- ⌨️ Keyboard navigation
 - 🎨 Clean, minimal UI design
 
 ## Requirements
@@ -49,6 +49,7 @@ After building, you can install the binary:
 make build
 
 # Install binary + systemd tmpfiles configuration (requires sudo)
+# Add GREETER_USER=name if greetd runs the greeter as another user than "greeter"
 sudo make install
 
 # After installation, create the directories defined in the tmpfiles config
@@ -63,10 +64,11 @@ sudo cp target/release/ferrite /usr/local/bin/
 # Install systemd tmpfiles configuration (requires sudo)
 sudo install -Dm644 systemd-tmpfiles.conf /etc/tmpfiles.d/ferrite.conf
 sudo systemd-tmpfiles --create /etc/tmpfiles.d/ferrite.conf
-
-# Or install to your local bin directory (no sudo needed)
-cp target/release/ferrite ~/.local/bin/
 ```
+
+If greetd runs the greeter as another user than `greeter`, change the name in
+`systemd-tmpfiles.conf` first. Install to a directory that this user can read: your
+own `~/.local/bin` usually is not one.
 
 **Uninstall:**
 ```bash
@@ -82,10 +84,14 @@ Ferrite automatically discovers:
   - `/usr/local/share/wayland-sessions`
   - `/usr/local/share/xsessions`
   - `/etc/X11/Sessions`
-  - `~/.local/share/wayland-sessions`
-  - `~/.local/share/xsessions`
+  - `.local/share/wayland-sessions` and `.local/share/xsessions` in the home of the
+    user that runs Ferrite, which is the greeter user and not you
 
-- **Users**: From `/etc/passwd` (users with UID 0 or >= 1000, excluding nologin shells)
+  X11 sessions are started with `startx`, which needs `xinit` to be installed.
+
+- **Users**: From `/etc/passwd`: root, and everyone in the ID range that
+  `/etc/login.defs` sets, except accounts whose shell is `nologin` or `false`. For
+  any other account, choose "Other user" and type the name.
 
 ## Usage
 
@@ -125,10 +131,15 @@ echo 'kernel.printk = 1 4 1 7' | sudo tee /etc/sysctl.d/20-quiet-console.conf
 
 ## Controls
 
-- **↑/↓**: Navigate between fields
-- **←/→**: Navigate within select fields (session, username)
-- **Enter**: Submit authentication
+- **↑/↓**: Move between fields
+- **←/→**: Change the session or the user
+- **Enter**: Go to the next field, or log in from the password field
+- **Esc**: Stop a login that is running, or clear the password and any message
+- **F1** / **F2**: Shut down / reboot. Press the key twice.
+- **Ctrl+Q**: Quit, only in a debug build (`cargo run`)
 
+If the system asks for something else, such as a one-time code, the password field
+shows the question and takes the answer.
 
 ## Project Structure
 
@@ -139,6 +150,8 @@ src/
 ├── ui.rs        # UI rendering
 ├── event.rs     # Event handling
 ├── auth.rs      # Authentication logic (greetd IPC)
+├── power.rs     # Shutdown and reboot
+├── state.rs     # Remembers the last user and session
 ├── util.rs      # Utility functions (session/user discovery)
 └── widgets/     # Custom TUI widgets
     ├── mod.rs
@@ -153,7 +166,7 @@ src/
 # Run in development mode
 cargo run
 
-# Run tests (if any)
+# Run tests
 cargo test
 
 # Check for issues
