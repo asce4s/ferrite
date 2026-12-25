@@ -1,4 +1,4 @@
-use crate::app::AppState;
+use crate::app::{AppState, AuthState};
 use crate::power::{PowerAction, power};
 use crate::widgets::widget::InputField;
 #[cfg(debug_assertions)]
@@ -11,7 +11,6 @@ pub enum Action {
     /// Only a debug build ever asks for this.
     #[cfg_attr(not(debug_assertions), allow(dead_code))]
     Quit,
-    Authenticate,
 }
 pub fn handle_event(event: &Event, app_state: &mut AppState) -> Result<Action, color_eyre::Report> {
     if let Event::Key(key) = event {
@@ -22,12 +21,21 @@ pub fn handle_event(event: &Event, app_state: &mut AppState) -> Result<Action, c
             KeyCode::Char('q') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                 return Ok(Action::Quit);
             }
-            KeyCode::Esc => app_state.reset_login(),
-            KeyCode::Down => app_state.focus_next(),
-            KeyCode::Up => app_state.focus_prev(),
-            KeyCode::Enter => return Ok(Action::Authenticate),
+            KeyCode::Esc => app_state.cancel(),
             KeyCode::F(1) => power(PowerAction::Shutdown),
             KeyCode::F(2) => power(PowerAction::Reboot),
+            // Keys pressed while the system is checking are dropped, so an extra
+            // Enter cannot start a second attempt.
+            _ if app_state.is_busy()
+                && !matches!(app_state.auth_state, AuthState::Prompt { .. }) => {}
+            KeyCode::Enter => app_state.submit(),
+            _ if app_state.is_busy() => {
+                app_state
+                    .password
+                    .handle_event(app_state.focus_index, event);
+            }
+            KeyCode::Down => app_state.focus_next(),
+            KeyCode::Up => app_state.focus_prev(),
 
             _ => {
                 app_state
@@ -48,7 +56,6 @@ pub fn handle_event(event: &Event, app_state: &mut AppState) -> Result<Action, c
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::AuthState;
     use crate::auth::AuthError;
     use crate::state::FerriteState;
     use crate::util::Session;

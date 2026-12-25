@@ -1,13 +1,21 @@
-use crate::auth::AuthError;
+use crate::auth::{AuthError, Login, LoginEvent, LoginRequest};
 use crate::state::FerriteState;
 use crate::util::Session;
-use crate::widgets::{select::SelectField, text::TextField};
+use crate::widgets::{select::SelectField, text::TextField, widget::InputField};
 use tui_input::Input;
+
+const PASSWORD_LABEL: &str = "Password";
 
 #[derive(Debug)]
 pub enum AuthState {
     None,
     Authenticating,
+    /// The system asked something, and the password field is taking the answer.
+    Prompt {
+        question: String,
+    },
+    /// Esc was pressed, and greetd has not finished yet.
+    Cancelling,
     Failed(AuthError),
 }
 
@@ -20,6 +28,9 @@ pub struct AppState {
     pub max_focus_index: u8,
     pub auth_state: AuthState,
     pub hostname: String,
+    /// What the system said during the current or last login.
+    pub messages: Vec<String>,
+    login: Option<Login>,
     /// A problem to show in the footer that is not about a login.
     pub notice: Option<String>,
 }
@@ -62,20 +73,109 @@ impl AppState {
             },
             password: TextField {
                 index: 2,
-                label: String::from("Password"),
+                label: String::from(PASSWORD_LABEL),
                 input: Input::default(),
                 mask: Some(String::from("*")),
             },
             max_focus_index: 2,
             hostname,
+            messages: Vec::new(),
+            login: None,
             notice: None,
         }
     }
 
-    /// Clear the typed password and any error, ready for another try.
-    pub fn reset_login(&mut self) {
+    /// Whether a login is running. Until it ends, only its own question takes keys.
+    pub fn is_busy(&self) -> bool {
+        self.login.is_some()
+    }
+
+    /// Enter: start a login, or answer the question of the one that is running.
+    pub fn submit(&mut self) {
+        match self.auth_state {
+            AuthState::Prompt { .. } => {
+                let answer = self.password.get_value();
+                if let Some(login) = &self.login {
+                    login.answer(answer);
+                }
+                self.reset_password_field();
+                self.auth_state = AuthState::Authenticating;
+            }
+            AuthState::Authenticating | AuthState::Cancelling => {}
+            AuthState::None | AuthState::Failed(_) => {
+                let request = LoginRequest {
+                    username: self.username.get_value(),
+                    password: self.password.get_value(),
+                    cmd: self.session.get_value().exec,
+                    env: Vec::new(),
+                };
+                self.follow(Login::start(request));
+            }
+        }
+    }
+
+    /// Show a login that has just started.
+    pub fn follow(&mut self, login: Login) {
+        self.reset_password_field();
+        self.messages.clear();
+        self.notice = None;
+        self.login = Some(login);
+        self.auth_state = AuthState::Authenticating;
+    }
+
+    /// Esc: stop the running login, or clear the password and any message.
+    pub fn cancel(&mut self) {
+        self.reset_password_field();
+        self.messages.clear();
+        if let Some(login) = &self.login {
+            login.cancel();
+            self.auth_state = AuthState::Cancelling;
+        } else {
+            self.notice = None;
+            self.auth_state = AuthState::None;
+        }
+    }
+
+    /// Take in what the running login has reported. Returns true once the
+    /// person is logged in and Ferrite should make way for their session.
+    pub fn poll_login(&mut self) -> bool {
+        while let Some(event) = self.login.as_ref().and_then(Login::next_event) {
+            match event {
+                LoginEvent::Message(text) => self.messages.push(text),
+                // Esc won the race, so the login is about to end anyway.
+                LoginEvent::Question { .. } if matches!(self.auth_state, AuthState::Cancelling) => {
+                }
+                LoginEvent::Question { text, secret } => {
+                    self.reset_password_field();
+                    let question = text.trim().trim_end_matches(':').to_string();
+                    if !secret {
+                        self.password.mask = None;
+                    }
+                    if !question.is_empty() {
+                        self.password.label = question.clone();
+                    }
+                    self.focus_index = self.password.index;
+                    self.auth_state = AuthState::Prompt { question };
+                }
+                LoginEvent::Finished(result) => {
+                    self.login = None;
+                    self.reset_password_field();
+                    self.focus_index = self.password.index;
+                    self.auth_state = match result {
+                        Ok(()) => return true,
+                        Err(AuthError::Cancelled) => AuthState::None,
+                        Err(e) => AuthState::Failed(e),
+                    };
+                }
+            }
+        }
+        false
+    }
+
+    fn reset_password_field(&mut self) {
         self.password.input = Input::default();
-        self.auth_state = AuthState::None;
+        self.password.label = String::from(PASSWORD_LABEL);
+        self.password.mask = Some(String::from("*"));
     }
 
     pub fn focus_next(&mut self) {

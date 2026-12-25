@@ -7,8 +7,7 @@ mod ui;
 mod util;
 mod widgets;
 
-use crate::app::{AppState, AuthState};
-use crate::auth::authenticate;
+use crate::app::AppState;
 use crate::event::{Action, handle_event};
 use crate::state::{FerriteState, load_state, save_state, state_path};
 use crate::ui::render;
@@ -73,10 +72,18 @@ fn console_restore(saved: Option<String>) {
 const BOOT_REPAINT_WINDOW: Duration = Duration::from_secs(5);
 const BOOT_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
+// How often to look for news from a running login.
+const LOGIN_POLL_INTERVAL: Duration = Duration::from_millis(50);
+
 fn run(mut terminal: DefaultTerminal, app_state: &mut AppState) -> Result<()> {
     let boot_deadline = Instant::now() + BOOT_REPAINT_WINDOW;
 
     loop {
+        if app_state.poll_login() {
+            remember_login(app_state);
+            return Ok(());
+        }
+
         if Instant::now() < boot_deadline {
             // Force a full repaint: marks every cell dirty so ratatui redraws
             // everything, not just cells it thinks changed.
@@ -84,47 +91,33 @@ fn run(mut terminal: DefaultTerminal, app_state: &mut AppState) -> Result<()> {
         }
         terminal.draw(|f| render(f, app_state))?;
 
-        let evt = if Instant::now() < boot_deadline {
-            if term_event::poll(BOOT_POLL_INTERVAL)? {
-                term_event::read()?
-            } else {
-                continue;
-            }
+        let wait = if app_state.is_busy() {
+            Some(LOGIN_POLL_INTERVAL)
+        } else if Instant::now() < boot_deadline {
+            Some(BOOT_POLL_INTERVAL)
         } else {
-            term_event::read()?
+            None
         };
-
-        match handle_event(&evt, app_state)? {
-            Action::Quit => return Ok(()),
-            Action::Continue => continue,
-            Action::Authenticate => {
-                app_state.auth_state = AuthState::Authenticating;
-                terminal.draw(|f| render(f, app_state))?;
-
-                let res = authenticate(
-                    &app_state.username.get_value(),
-                    &app_state.password.get_value(),
-                    &app_state.session.get_value().exec,
-                );
-
-                match res {
-                    Ok(_) => {
-                        let state = FerriteState {
-                            last_user: Some(app_state.username.get_value()),
-                            last_session: Some(app_state.session.get_value().name),
-                            version: 1,
-                        };
-                        if let Err(e) = save_state(&state, state_path()) {
-                            eprintln!("Warning: Failed to save state to {:?}: {e}", state_path());
-                        }
-                        return Ok(());
-                    }
-                    Err(err) => {
-                        app_state.auth_state = AuthState::Failed(err);
-                        app_state.password.input = tui_input::Input::default();
-                    }
-                }
-            }
+        if let Some(wait) = wait
+            && !term_event::poll(wait)?
+        {
+            continue;
         }
+
+        match handle_event(&term_event::read()?, app_state)? {
+            Action::Quit => return Ok(()),
+            Action::Continue => {}
+        }
+    }
+}
+
+fn remember_login(app_state: &AppState) {
+    let state = FerriteState {
+        last_user: Some(app_state.username.get_value()),
+        last_session: Some(app_state.session.get_value().name),
+        version: 1,
+    };
+    if let Err(e) = save_state(&state, state_path()) {
+        eprintln!("Warning: Failed to save state to {:?}: {e}", state_path());
     }
 }
