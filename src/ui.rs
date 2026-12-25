@@ -41,6 +41,7 @@ pub fn render(frame: &mut Frame, app_state: &mut AppState) {
         .render(header_area, frame.buffer_mut());
 
     let (title_txt, error_msg) = get_title_and_error(&app_state.auth_state);
+    let error_msg = error_msg.or_else(|| app_state.notice.clone());
 
     let (footer_color, footer_text): (Color, &str) = match &error_msg {
         Some(msg) => (Color::Red, msg.as_str()),

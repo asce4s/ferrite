@@ -58,7 +58,7 @@ fn read_sessions_in_dir(dir: &str) -> Result<Vec<Session>> {
     Ok(sessions)
 }
 
-pub fn read_sessions() -> Result<Vec<Session>> {
+pub fn read_sessions() -> Vec<Session> {
     let mut sessions = Vec::new();
 
     let mut search_paths: Vec<String> = vec![
@@ -79,7 +79,7 @@ pub fn read_sessions() -> Result<Vec<Session>> {
         }
     }
 
-    Ok(sessions)
+    sessions
 }
 pub fn get_login_users(path: &str) -> Result<Vec<String>> {
     let file = File::open(path)?;
@@ -87,8 +87,10 @@ pub fn get_login_users(path: &str) -> Result<Vec<String>> {
 
     let mut users = Vec::new();
 
-    for line in reader.lines() {
+    // Read bytes, not UTF-8: one old Latin-1 name must not lock everyone out.
+    for line in reader.split(b'\n') {
         let line = line?;
+        let line = String::from_utf8_lossy(&line);
         let fields: Vec<&str> = line.split(':').collect();
         if fields.len() < 7 {
             continue; // skip malformed lines
@@ -128,6 +130,20 @@ mod tests {
         assert_eq!(sessions.len(), 1);
         assert_eq!(sessions[0].name, "TestSession");
         assert_eq!(sessions[0].exec, vec!["test-session", "--arg"]);
+    }
+
+    #[test]
+    fn a_line_that_is_not_utf8_does_not_hide_the_other_users() {
+        let dir = tempdir().unwrap();
+        let passwd_path = dir.path().join("passwd");
+        fs::write(
+            &passwd_path,
+            b"zoe:x:1000:1000:Zo\xeb:/home/zoe:/bin/bash\nbob:x:1001:1001:Bob:/home/bob:/bin/bash\n",
+        )
+        .unwrap();
+
+        let users = get_login_users(passwd_path.to_str().unwrap()).unwrap();
+        assert_eq!(users, ["zoe", "bob"]);
     }
 
     #[test]

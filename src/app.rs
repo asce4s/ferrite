@@ -20,6 +20,8 @@ pub struct AppState {
     pub max_focus_index: u8,
     pub auth_state: AuthState,
     pub hostname: String,
+    /// A problem to show in the footer that is not about a login.
+    pub notice: Option<String>,
 }
 
 impl AppState {
@@ -66,6 +68,7 @@ impl AppState {
             },
             max_focus_index: 2,
             hostname,
+            notice: None,
         }
     }
 

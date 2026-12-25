@@ -23,11 +23,19 @@ use std::time::{Duration, Instant};
 fn main() -> Result<()> {
     color_eyre::install()?;
 
-    let sessions = read_sessions()?;
-    let users = get_login_users("/etc/passwd")?;
+    let sessions = read_sessions();
+    // From here on, a problem is shown on the login screen. Exiting would only
+    // make greetd restart the greeter until systemd gives up on it.
+    let (users, notice) = match get_login_users("/etc/passwd") {
+        Ok(users) => (users, None),
+        Err(e) => (Vec::new(), Some(format!("Cannot read the user list: {e}"))),
+    };
     let state = load_state(state_path());
-    let hostname = hostname::get()?.to_string_lossy().to_string();
+    let hostname = hostname::get()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_default();
     let mut app_state = AppState::new(sessions, users, hostname, state);
+    app_state.notice = notice;
 
     // Suppress kernel printk messages from reaching this TTY while the greeter
     // owns it. These are written directly by the kernel (e.g. TLP power events,
