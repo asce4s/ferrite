@@ -127,7 +127,7 @@ fn remember_login(app_state: &AppState) {
 /// Write to the system log. The terminal belongs to the login screen, so nobody
 /// would see a message there.
 fn log_warning(message: &str) {
-    // 36 is "warning" from a system service. Without a system log there is
+    // 36 means a warning about logins. Without a system log there is
     // nowhere left to report to.
     let _ = UnixDatagram::unbound()
         .and_then(|log| log.send_to(format!("<36>ferrite: {message}").as_bytes(), "/dev/log"));

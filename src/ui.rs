@@ -7,7 +7,7 @@ use ratatui::{
     layout::{Alignment, Constraint, Layout, Rect},
     style::{Color, Style, Stylize},
     text::Line,
-    widgets::{Block, BorderType, Paragraph, Widget, Wrap, block::Position},
+    widgets::{Block, BorderType, Paragraph, TitlePosition, Widget, Wrap},
 };
 
 /// Enough for PAM's longer messages without squeezing the login box.
@@ -73,7 +73,7 @@ pub fn render(frame: &mut Frame, app_state: &mut AppState) {
         .border_type(BorderType::Double)
         .fg(fg_color)
         .title(title(&app_state.auth_state))
-        .title_position(Position::Top)
+        .title_position(TitlePosition::Top)
         .title_alignment(Alignment::Center)
         .render(main_block, frame.buffer_mut());
 

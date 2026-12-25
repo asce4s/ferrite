@@ -1,6 +1,9 @@
-use anyhow::Ok;
 use serde::{Deserialize, Serialize};
-use std::{fs, io::Write, path::PathBuf};
+use std::{
+    fs,
+    io::{self, Write},
+    path::PathBuf,
+};
 use tempfile::NamedTempFile;
 
 #[derive(Serialize, Deserialize, Default, Debug)]
@@ -23,7 +26,7 @@ pub fn load_state(path: PathBuf) -> FerriteState {
         .unwrap_or_default()
 }
 
-pub fn save_state(state: &FerriteState, path: PathBuf) -> anyhow::Result<()> {
+pub fn save_state(state: &FerriteState, path: PathBuf) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?
     }
@@ -32,7 +35,7 @@ pub fn save_state(state: &FerriteState, path: PathBuf) -> anyhow::Result<()> {
 
     let parent = path
         .parent()
-        .ok_or_else(|| anyhow::anyhow!("Invalid path: no parent directory"))?;
+        .ok_or_else(|| io::Error::other("the path has no parent directory"))?;
     let mut tmp = NamedTempFile::new_in(parent)?;
     tmp.write_all(json.as_bytes())?;
     tmp.flush()?;

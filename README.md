@@ -24,7 +24,7 @@ Ferrite provides a clean, keyboard-driven TUI for authenticating users and start
 
 - Rust (latest stable version)
 - greetd display manager
-- A Unix-like system (Linux/BSD)
+- Linux with systemd (for F1, F2 and the state directory)
 
 ## Building
 
