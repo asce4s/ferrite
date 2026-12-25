@@ -179,6 +179,10 @@ impl AppState {
         self.password.mask = Some(String::from("*"));
     }
 
+    pub fn on_last_field(&self) -> bool {
+        self.focus_index == self.max_focus_index
+    }
+
     pub fn focus_next(&mut self) {
         let next_idx = self.focus_index + 1;
         if next_idx <= self.max_focus_index {

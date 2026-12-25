@@ -28,6 +28,11 @@ pub fn handle_event(event: &Event, app_state: &mut AppState) -> Result<Action, c
             // Enter cannot start a second attempt.
             _ if app_state.is_busy()
                 && !matches!(app_state.auth_state, AuthState::Prompt { .. }) => {}
+            // Only the password field logs in, so Enter on the way there never
+            // counts as a failed attempt.
+            KeyCode::Enter if !app_state.is_busy() && !app_state.on_last_field() => {
+                app_state.focus_next();
+            }
             KeyCode::Enter => app_state.submit(),
             _ if app_state.is_busy() => {
                 app_state
@@ -91,5 +96,22 @@ mod tests {
         assert_eq!(app_state.password.get_value(), "");
         assert!(matches!(app_state.auth_state, AuthState::None));
         assert_eq!(press(&mut app_state, KeyCode::Esc), Action::Continue);
+    }
+
+    #[test]
+    fn enter_walks_to_the_password_before_it_logs_in() {
+        let mut app_state = app();
+        for expected in [1, 2] {
+            press(&mut app_state, KeyCode::Enter);
+            assert_eq!(app_state.focus_index, expected);
+            assert!(!app_state.is_busy());
+        }
+        press(&mut app_state, KeyCode::Enter);
+        assert!(app_state.is_busy());
+
+        // More Enters while the system is checking do nothing.
+        press(&mut app_state, KeyCode::Enter);
+        press(&mut app_state, KeyCode::Char('x'));
+        assert_eq!(app_state.password.get_value(), "");
     }
 }
