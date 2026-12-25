@@ -13,8 +13,8 @@ use crate::state::{FerriteState, load_state, save_state, state_path};
 use crate::ui::render;
 use crate::util::{get_login_users, read_sessions};
 use color_eyre::Result;
-use ratatui::DefaultTerminal;
 use ratatui::crossterm::event as term_event;
+use ratatui::{DefaultTerminal, Terminal, backend::Backend};
 use std::io::{Write, stdout};
 use std::time::{Duration, Instant};
 
@@ -35,11 +35,6 @@ fn main() -> Result<()> {
     let mut app_state = AppState::new(sessions, users, hostname, state);
     app_state.notice = notice;
 
-    // Suppress kernel printk messages from reaching this TTY while the greeter
-    // owns it. These are written directly by the kernel (e.g. TLP power events,
-    // udev) and bypass ratatui's rendering entirely.
-    let saved_printk = console_silence();
-
     // Full VT reset before ratatui takes over, clearing any boot/service output.
     print!("\x1bc");
     let _ = stdout().flush();
@@ -48,34 +43,22 @@ fn main() -> Result<()> {
     let result = run(terminal, &mut app_state);
 
     ratatui::restore();
-    console_restore(saved_printk);
     result
 }
 
-/// Suppress kernel messages on the console TTY (equivalent to `dmesg -n 0`).
-/// Returns the original value to restore on exit.
-fn console_silence() -> Option<String> {
-    let original = std::fs::read_to_string("/proc/sys/kernel/printk").ok()?;
-    std::fs::write("/proc/sys/kernel/printk", "0 4 1 7\n").ok()?;
-    Some(original)
-}
-
-fn console_restore(saved: Option<String>) {
-    if let Some(value) = saved {
-        let _ = std::fs::write("/proc/sys/kernel/printk", value);
-    }
-}
-
-// During boot, some kernel events arrive late. Force full repaints so ratatui's
-// differential rendering doesn't leave corrupted cells unrepaired.
-const BOOT_REPAINT_WINDOW: Duration = Duration::from_secs(5);
-const BOOT_POLL_INTERVAL: Duration = Duration::from_millis(100);
+// systemd, the kernel and others can write straight to the console, over the
+// login screen, and ratatui cannot see that. So the whole screen is written again
+// every so often: quickly while the computer starts, then once a second.
+const BOOT_WINDOW: Duration = Duration::from_secs(30);
+const BOOT_REPAINT_INTERVAL: Duration = Duration::from_millis(250);
+const REPAINT_INTERVAL: Duration = Duration::from_secs(1);
 
 // How often to look for news from a running login.
 const LOGIN_POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 fn run(mut terminal: DefaultTerminal, app_state: &mut AppState) -> Result<()> {
-    let boot_deadline = Instant::now() + BOOT_REPAINT_WINDOW;
+    let started = Instant::now();
+    let mut last_repaint = started;
 
     loop {
         if app_state.poll_login() {
@@ -83,23 +66,22 @@ fn run(mut terminal: DefaultTerminal, app_state: &mut AppState) -> Result<()> {
             return Ok(());
         }
 
-        if Instant::now() < boot_deadline {
-            // Force a full repaint: marks every cell dirty so ratatui redraws
-            // everything, not just cells it thinks changed.
-            terminal.clear()?;
+        let interval = if started.elapsed() < BOOT_WINDOW {
+            BOOT_REPAINT_INTERVAL
+        } else {
+            REPAINT_INTERVAL
+        };
+        if last_repaint.elapsed() >= interval {
+            write_every_cell_next(&mut terminal);
+            last_repaint = Instant::now();
         }
         terminal.draw(|f| render(f, app_state))?;
 
-        let wait = if app_state.is_busy() {
-            Some(LOGIN_POLL_INTERVAL)
-        } else if Instant::now() < boot_deadline {
-            Some(BOOT_POLL_INTERVAL)
-        } else {
-            None
-        };
-        if let Some(wait) = wait
-            && !term_event::poll(wait)?
-        {
+        let mut wait = interval.saturating_sub(last_repaint.elapsed());
+        if app_state.is_busy() {
+            wait = wait.min(LOGIN_POLL_INTERVAL);
+        }
+        if !term_event::poll(wait)? {
             continue;
         }
 
@@ -110,6 +92,15 @@ fn run(mut terminal: DefaultTerminal, app_state: &mut AppState) -> Result<()> {
     }
 }
 
+/// Make the next draw write the whole screen, not only what changed.
+///
+/// `Terminal::clear` would do it too, but it blanks the screen first, which
+/// flickers. This only makes ratatui forget what it drew last. Every cell of the
+/// login screen has a background colour, so every cell is written again.
+fn write_every_cell_next<B: Backend>(terminal: &mut Terminal<B>) {
+    terminal.swap_buffers();
+}
+
 fn remember_login(app_state: &AppState) {
     let state = FerriteState {
         last_user: app_state.username.selected().cloned(),
@@ -118,5 +109,35 @@ fn remember_login(app_state: &AppState) {
     };
     if let Err(e) = save_state(&state, state_path()) {
         eprintln!("Warning: Failed to save state to {:?}: {e}", state_path());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::backend::TestBackend;
+    use ratatui::buffer::Cell;
+
+    #[test]
+    fn a_repaint_removes_text_that_something_else_wrote() {
+        let mut app_state = AppState::new(vec![], vec![], "host".into(), FerriteState::default());
+        let mut terminal = Terminal::new(TestBackend::new(80, 25)).unwrap();
+        terminal.draw(|f| render(f, &mut app_state)).unwrap();
+        let clean = terminal.backend().buffer().clone();
+
+        let junk = Cell::new("X");
+        let cells = (0..25).flat_map(|y| (0..80).map(move |x| (x, y)));
+        terminal
+            .backend_mut()
+            .draw(cells.map(|(x, y)| (x, y, &junk)))
+            .unwrap();
+
+        // An ordinary draw cannot tell that the screen has changed.
+        terminal.draw(|f| render(f, &mut app_state)).unwrap();
+        assert_ne!(terminal.backend().buffer(), &clean);
+
+        write_every_cell_next(&mut terminal);
+        terminal.draw(|f| render(f, &mut app_state)).unwrap();
+        terminal.backend().assert_buffer(&clean);
     }
 }

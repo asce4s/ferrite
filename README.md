@@ -100,6 +100,29 @@ command = "ferrite"
 user = "greeter"
 ```
 
+### Keeping boot messages off the login screen
+
+While the computer starts, systemd writes its `[  OK  ] Started ...` lines straight
+to the console, on whichever terminal is showing. Ferrite repaints its screen, so
+such lines disappear again, but it cannot stop them from being written. This can:
+
+```bash
+# VT is the number after `vt =` in /etc/greetd/config.toml
+sudo make install-greetd-dropin VT=1
+sudo systemctl daemon-reload
+```
+
+It starts greetd after the other start-up jobs and tells systemd that greetd uses
+the console, as systemd does for its own text logins. On a slow start the login
+screen can appear up to about 5 seconds later. To undo it, delete
+`/etc/systemd/system/greetd.service.d/ferrite.conf`.
+
+Messages from the kernel are separate. To allow only emergencies on the console:
+
+```bash
+echo 'kernel.printk = 1 4 1 7' | sudo tee /etc/sysctl.d/20-quiet-console.conf
+```
+
 ## Controls
 
 - **↑/↓**: Navigate between fields
