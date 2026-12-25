@@ -1,18 +1,28 @@
 use crate::app::AppState;
 use crate::power::{PowerAction, power};
 use crate::widgets::widget::InputField;
+#[cfg(debug_assertions)]
+use ratatui::crossterm::event::KeyModifiers;
 use ratatui::crossterm::event::{Event, KeyCode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     Continue,
+    /// Only a debug build ever asks for this.
+    #[cfg_attr(not(debug_assertions), allow(dead_code))]
     Quit,
     Authenticate,
 }
 pub fn handle_event(event: &Event, app_state: &mut AppState) -> Result<Action, color_eyre::Report> {
     if let Event::Key(key) = event {
         match key.code {
-            KeyCode::Esc => return Ok(Action::Quit),
+            // Leaving the greeter would make greetd stop, so there is no quit key
+            // on a real login screen, only when running `cargo run` by hand.
+            #[cfg(debug_assertions)]
+            KeyCode::Char('q') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                return Ok(Action::Quit);
+            }
+            KeyCode::Esc => app_state.reset_login(),
             KeyCode::Down => app_state.focus_next(),
             KeyCode::Up => app_state.focus_prev(),
             KeyCode::Enter => return Ok(Action::Authenticate),
@@ -33,4 +43,45 @@ pub fn handle_event(event: &Event, app_state: &mut AppState) -> Result<Action, c
         }
     }
     Ok(Action::Continue)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::AuthState;
+    use crate::auth::AuthError;
+    use crate::state::FerriteState;
+    use crate::util::Session;
+    use crate::widgets::widget::InputField;
+    use ratatui::crossterm::event::KeyEvent;
+
+    fn app() -> AppState {
+        let sessions = vec![Session {
+            name: "Sway".to_string(),
+            exec: vec!["sway".to_string()],
+        }];
+        AppState::new(
+            sessions,
+            vec!["alice".to_string()],
+            "host".to_string(),
+            FerriteState::default(),
+        )
+    }
+
+    fn press(app_state: &mut AppState, code: KeyCode) -> Action {
+        handle_event(&Event::Key(KeyEvent::from(code)), app_state).unwrap()
+    }
+
+    #[test]
+    fn esc_clears_the_password_and_error_but_never_quits() {
+        let mut app_state = app();
+        app_state.focus_index = 2;
+        press(&mut app_state, KeyCode::Char('x'));
+        app_state.auth_state = AuthState::Failed(AuthError::Connection("gone".into()));
+
+        assert_eq!(press(&mut app_state, KeyCode::Esc), Action::Continue);
+        assert_eq!(app_state.password.get_value(), "");
+        assert!(matches!(app_state.auth_state, AuthState::None));
+        assert_eq!(press(&mut app_state, KeyCode::Esc), Action::Continue);
+    }
 }

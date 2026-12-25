@@ -69,6 +69,12 @@ impl AppState {
         }
     }
 
+    /// Clear the typed password and any error, ready for another try.
+    pub fn reset_login(&mut self) {
+        self.password.input = Input::default();
+        self.auth_state = AuthState::None;
+    }
+
     pub fn focus_next(&mut self) {
         let next_idx = self.focus_index + 1;
         if next_idx <= self.max_focus_index {
