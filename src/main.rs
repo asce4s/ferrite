@@ -16,6 +16,7 @@ use color_eyre::Result;
 use ratatui::crossterm::event as term_event;
 use ratatui::{DefaultTerminal, Terminal, backend::Backend};
 use std::io::{Write, stdout};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 fn main() -> Result<()> {
@@ -24,10 +25,11 @@ fn main() -> Result<()> {
     let sessions = read_sessions();
     // From here on, a problem is shown on the login screen. Exiting would only
     // make greetd restart the greeter until systemd gives up on it.
-    let (users, notice) = match get_login_users("/etc/passwd") {
-        Ok(users) => (users, None),
-        Err(e) => (Vec::new(), Some(format!("Cannot read the user list: {e}"))),
-    };
+    let (users, notice) =
+        match get_login_users(Path::new("/etc/passwd"), Path::new("/etc/login.defs")) {
+            Ok(users) => (users, None),
+            Err(e) => (Vec::new(), Some(format!("Cannot read the user list: {e}"))),
+        };
     let state = load_state(state_path());
     let hostname = hostname::get()
         .map(|name| name.to_string_lossy().to_string())
@@ -103,8 +105,9 @@ fn write_every_cell_next<B: Backend>(terminal: &mut Terminal<B>) {
 
 fn remember_login(app_state: &AppState) {
     let state = FerriteState {
-        last_user: app_state.username.selected().cloned(),
+        last_user: app_state.selected_user(),
         last_session: app_state.session.selected().map(|s| s.name.clone()),
+        last_session_file: app_state.session.selected().map(|s| s.path.clone()),
         version: 1,
     };
     if let Err(e) = save_state(&state, state_path()) {

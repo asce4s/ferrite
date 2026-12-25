@@ -80,6 +80,14 @@ pub fn render(frame: &mut Frame, app_state: &mut AppState) {
     app_state
         .username
         .render(frame, &app_state.focus_index, username_area);
+    if let Some(name) = app_state.typed_user() {
+        // Border, arrow, then the text.
+        let name = Line::raw(name.as_str()).width();
+        let end = 3 + "Other user: ".len() + name;
+        let end = u16::try_from(end).unwrap_or(u16::MAX);
+        let last = username_area.width.saturating_sub(4);
+        frame.set_cursor_position((username_area.x + end.min(last), username_area.y + 1));
+    }
     app_state
         .password
         .render(frame, &app_state.focus_index, password_area);

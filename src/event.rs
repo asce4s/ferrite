@@ -1,9 +1,7 @@
 use crate::app::{AppState, AuthState};
 use crate::power::PowerAction;
 use crate::widgets::widget::InputField;
-#[cfg(debug_assertions)]
-use ratatui::crossterm::event::KeyModifiers;
-use ratatui::crossterm::event::{Event, KeyCode};
+use ratatui::crossterm::event::{Event, KeyCode, KeyModifiers};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -41,6 +39,21 @@ pub fn handle_event(event: &Event, app_state: &mut AppState) -> Result<Action, c
                 app_state
                     .password
                     .handle_event(app_state.focus_index, event);
+            }
+            KeyCode::Char(c)
+                if !key
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+                    && app_state.typed_user().is_some() =>
+            {
+                if let Some(name) = app_state.typed_user() {
+                    name.push(c);
+                }
+            }
+            KeyCode::Backspace if app_state.typed_user().is_some() => {
+                if let Some(name) = app_state.typed_user() {
+                    name.pop();
+                }
             }
             KeyCode::Down => app_state.focus_next(),
             KeyCode::Up => app_state.focus_prev(),
@@ -141,5 +154,18 @@ mod tests {
         assert!(app_state.power.question().is_some());
         press(&mut app_state, KeyCode::Down);
         assert!(app_state.power.question().is_none());
+    }
+
+    #[test]
+    fn a_name_that_is_not_listed_can_be_typed() {
+        let mut app_state = app();
+        app_state.focus_index = 1;
+        press(&mut app_state, KeyCode::Left); // wraps to the last entry
+        assert_eq!(app_state.selected_user(), None);
+        for c in "carolx".chars() {
+            press(&mut app_state, KeyCode::Char(c));
+        }
+        press(&mut app_state, KeyCode::Backspace);
+        assert_eq!(app_state.selected_user().as_deref(), Some("carol"));
     }
 }

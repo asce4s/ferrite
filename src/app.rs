@@ -20,9 +20,28 @@ pub enum AuthState {
     Failed(AuthError),
 }
 
+/// An entry of the user list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UserChoice {
+    Known(String),
+    /// For accounts that /etc/passwd does not have, such as company accounts.
+    /// Holds what has been typed.
+    Other(String),
+}
+
+impl UserChoice {
+    fn label(&self) -> String {
+        match self {
+            UserChoice::Known(name) => name.clone(),
+            UserChoice::Other(name) if name.is_empty() => "Other user: type the name".to_string(),
+            UserChoice::Other(name) => format!("Other user: {name}"),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct AppState {
-    pub username: SelectField<String, fn(&String) -> String>,
+    pub username: SelectField<UserChoice, fn(&UserChoice) -> String>,
     pub password: TextField,
     pub session: SelectField<Session, fn(&Session) -> String>,
     pub focus_index: u8,
@@ -45,16 +64,30 @@ impl AppState {
         state: FerriteState,
     ) -> Self {
         let last_session = state
-            .last_session
-            .as_deref()
-            .and_then(|name| sessions.iter().position(|s| s.name == name));
+            .last_session_file
+            .and_then(|path| sessions.iter().position(|s| s.path == path))
+            .or_else(|| {
+                let name = state.last_session?;
+                sessions.iter().position(|s| s.name == name)
+            });
 
         let last_user = state
             .last_user
             .as_deref()
             .and_then(|user| users.iter().position(|u| u == user));
+        let typed_user = match last_user {
+            Some(_) => String::new(),
+            None => state.last_user.unwrap_or_default(),
+        };
+        let mut users: Vec<UserChoice> = users.into_iter().map(UserChoice::Known).collect();
+        let last_user = last_user.or((!typed_user.is_empty()).then_some(users.len()));
+        users.push(UserChoice::Other(typed_user));
 
-        let focus_index = (last_session.is_some() && last_user.is_some()) as u8 * 2;
+        let focus_index = if last_session.is_some() && last_user.is_some() {
+            2
+        } else {
+            0
+        };
 
         Self {
             auth_state: AuthState::None,
@@ -71,8 +104,8 @@ impl AppState {
                 index: 1,
                 label: String::from("Username"),
                 items: users,
-                transform: |s: &String| s.clone(),
-                placeholder: String::from("No users found"),
+                transform: UserChoice::label,
+                placeholder: String::new(),
                 selected_idx: last_user.unwrap_or(0),
             },
             password: TextField {
@@ -87,6 +120,26 @@ impl AppState {
             login: None,
             notice: None,
             power: Power::default(),
+        }
+    }
+
+    pub fn selected_user(&self) -> Option<String> {
+        match self.username.selected()? {
+            UserChoice::Known(name) => Some(name.clone()),
+            UserChoice::Other(name) => {
+                Some(name.trim().to_string()).filter(|name| !name.is_empty())
+            }
+        }
+    }
+
+    /// The name being typed, when the user field is waiting for one.
+    pub fn typed_user(&mut self) -> Option<&mut String> {
+        if self.focus_index != self.username.index {
+            return None;
+        }
+        match self.username.items.get_mut(self.username.selected_idx) {
+            Some(UserChoice::Other(name)) => Some(name),
+            _ => None,
         }
     }
 
@@ -109,10 +162,10 @@ impl AppState {
             AuthState::Authenticating | AuthState::Cancelling => {}
             AuthState::None | AuthState::Failed(_) => {
                 let (Some(username), Some(session)) =
-                    (self.username.selected().cloned(), self.session.selected())
+                    (self.selected_user(), self.session.selected())
                 else {
                     self.auth_state = AuthState::Failed(AuthError::InvalidSession(
-                        "there is no user or no session to log in to".into(),
+                        "choose a user and a session first".into(),
                     ));
                     return;
                 };
@@ -240,6 +293,7 @@ mod tests {
             version: 1,
             last_user: Some("bob".to_string()),
             last_session: Some("X11".to_string()),
+            last_session_file: None,
         };
 
         let app_state = AppState::new(sessions, users, hostname, state);
@@ -284,5 +338,32 @@ mod tests {
         // Boundary
         app_state.focus_prev();
         assert_eq!(app_state.focus_index, 0);
+    }
+
+    #[test]
+    fn a_remembered_login_is_found_again() {
+        let session = |name: &str, path: &str| Session {
+            name: name.to_string(),
+            path: path.into(),
+            ..Session::default()
+        };
+        let app_state = AppState::new(
+            vec![
+                session("Plasma", "/w/plasma.desktop"),
+                session("Plasma (X11)", "/x/plasma.desktop"),
+            ],
+            vec!["alice".to_string()],
+            String::new(),
+            FerriteState {
+                version: 1,
+                // Typed last time, so it is not in the list.
+                last_user: Some("carol".to_string()),
+                last_session: Some("Plasma".to_string()),
+                last_session_file: Some("/x/plasma.desktop".into()),
+            },
+        );
+        assert_eq!(app_state.selected_user().as_deref(), Some("carol"));
+        assert_eq!(app_state.session.selected_idx, 1);
+        assert_eq!(app_state.focus_index, 2);
     }
 }
