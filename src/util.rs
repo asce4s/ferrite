@@ -1,9 +1,9 @@
+use color_eyre::Result;
 use std::{
     env,
     fs::{self, File},
     io::{self, BufRead},
 };
-use color_eyre::Result;
 
 #[derive(Debug, Default, Clone)]
 pub struct Session {

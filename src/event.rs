@@ -1,6 +1,6 @@
+use crate::app::AppState;
 use crate::power::{PowerAction, power};
 use crate::widgets::widget::InputField;
-use crate::app::AppState;
 use ratatui::crossterm::event::{Event, KeyCode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
