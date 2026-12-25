@@ -66,6 +66,7 @@ mod tests {
         let sessions = vec![Session {
             name: "Sway".to_string(),
             exec: vec!["sway".to_string()],
+            ..Session::default()
         }];
         AppState::new(
             sessions,

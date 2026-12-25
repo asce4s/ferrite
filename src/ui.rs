@@ -193,6 +193,7 @@ mod tests {
             vec![Session {
                 name: "Sway".to_string(),
                 exec: vec!["sway".to_string()],
+                ..Session::default()
             }],
             vec!["alice".to_string()],
             "myhost".to_string(),

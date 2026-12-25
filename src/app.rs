@@ -103,11 +103,12 @@ impl AppState {
             }
             AuthState::Authenticating | AuthState::Cancelling => {}
             AuthState::None | AuthState::Failed(_) => {
+                let session = self.session.get_value();
                 let request = LoginRequest {
                     username: self.username.get_value(),
                     password: self.password.get_value(),
-                    cmd: self.session.get_value().exec,
-                    env: Vec::new(),
+                    cmd: session.command(),
+                    env: session.environment(),
                 };
                 self.follow(Login::start(request));
             }
@@ -200,10 +201,12 @@ mod tests {
             Session {
                 name: "Wayland".to_string(),
                 exec: vec!["wayland".to_string()],
+                ..Session::default()
             },
             Session {
                 name: "X11".to_string(),
                 exec: vec!["x11".to_string()],
+                ..Session::default()
             },
         ];
         let users = vec!["alice".to_string(), "bob".to_string()];
@@ -227,6 +230,7 @@ mod tests {
         let sessions = vec![Session {
             name: "Wayland".to_string(),
             exec: vec!["wayland".to_string()],
+            ..Session::default()
         }];
         let users = vec!["alice".to_string()];
         let hostname = "ferrite-host".to_string();
