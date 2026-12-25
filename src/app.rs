@@ -3,7 +3,6 @@ use crate::power::Power;
 use crate::state::FerriteState;
 use crate::util::Session;
 use crate::widgets::{select::SelectField, text::TextField};
-use tui_input::Input;
 
 const PASSWORD_LABEL: &str = "Password";
 
@@ -108,12 +107,7 @@ impl AppState {
                 placeholder: String::new(),
                 selected_idx: last_user.unwrap_or(0),
             },
-            password: TextField {
-                index: 2,
-                label: String::from(PASSWORD_LABEL),
-                input: Input::default(),
-                mask: Some(String::from("*")),
-            },
+            password: TextField::new(2, PASSWORD_LABEL, Some('*')),
             max_focus_index: 2,
             hostname,
             messages: Vec::new(),
@@ -152,9 +146,8 @@ impl AppState {
     pub fn submit(&mut self) {
         match self.auth_state {
             AuthState::Prompt { .. } => {
-                let answer = self.password.get_value();
                 if let Some(login) = &self.login {
-                    login.answer(answer);
+                    login.answer(self.password.take());
                 }
                 self.reset_password_field();
                 self.auth_state = AuthState::Authenticating;
@@ -171,7 +164,7 @@ impl AppState {
                 };
                 let request = LoginRequest {
                     username,
-                    password: self.password.get_value(),
+                    password: self.password.take(),
                     cmd: session.command(),
                     env: session.environment(),
                 };
@@ -248,9 +241,9 @@ impl AppState {
     }
 
     fn reset_password_field(&mut self) {
-        self.password.input = Input::default();
+        self.password.clear();
         self.password.label = String::from(PASSWORD_LABEL);
-        self.password.mask = Some(String::from("*"));
+        self.password.mask = Some('*');
     }
 
     pub fn on_last_field(&self) -> bool {

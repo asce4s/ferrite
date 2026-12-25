@@ -108,7 +108,7 @@ mod tests {
         app_state.auth_state = AuthState::Failed(AuthError::Connection("gone".into()));
 
         assert_eq!(press(&mut app_state, KeyCode::Esc), Action::Continue);
-        assert_eq!(app_state.password.get_value(), "");
+        assert_eq!(*app_state.password.take(), "");
         assert!(matches!(app_state.auth_state, AuthState::None));
         assert_eq!(press(&mut app_state, KeyCode::Esc), Action::Continue);
     }
@@ -127,7 +127,7 @@ mod tests {
         // More Enters while the system is checking do nothing.
         press(&mut app_state, KeyCode::Enter);
         press(&mut app_state, KeyCode::Char('x'));
-        assert_eq!(app_state.password.get_value(), "");
+        assert_eq!(*app_state.password.take(), "");
     }
 
     #[test]

@@ -13,6 +13,7 @@ use std::{
 
 use greetd_ipc::codec::SyncCodec;
 use greetd_ipc::{AuthMessageType, ErrorType, Request, Response};
+use zeroize::{Zeroize, Zeroizing};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum AuthError {
@@ -50,7 +51,7 @@ pub struct LoginRequest {
     pub username: String,
     /// Used for the first secret question only. When it is empty, that question
     /// is put to the person like any other.
-    pub password: String,
+    pub password: Zeroizing<String>,
     pub cmd: Vec<String>,
     pub env: Vec<String>,
 }
@@ -70,7 +71,7 @@ pub enum LoginEvent {
 #[derive(Debug)]
 pub struct Login {
     events: Receiver<LoginEvent>,
-    answers: Sender<String>,
+    answers: Sender<Zeroizing<String>>,
     cancelled: Arc<AtomicBool>,
 }
 
@@ -121,7 +122,7 @@ impl Login {
         }
     }
 
-    pub fn answer(&self, answer: String) {
+    pub fn answer(&self, answer: Zeroizing<String>) {
         // A login that has already ended reports that through `next_event`.
         let _ = self.answers.send(answer);
     }
@@ -131,14 +132,14 @@ impl Login {
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
         // Wake the thread if it is waiting for an answer. It checks the flag first.
-        let _ = self.answers.send(String::new());
+        let _ = self.answers.send(Zeroizing::default());
     }
 }
 
 /// The greetd side of a login, on the login's own thread.
 struct Conversation {
     events: Sender<LoginEvent>,
-    answers: Receiver<String>,
+    answers: Receiver<Zeroizing<String>>,
     cancelled: Arc<AtomicBool>,
 }
 
@@ -196,7 +197,9 @@ impl Conversation {
             };
             response = ask(
                 stream,
-                Request::PostAuthMessageResponse { response: answer },
+                Request::PostAuthMessageResponse {
+                    response: answer.map(|mut answer| std::mem::take(&mut *answer)),
+                },
             )?;
         }
 
@@ -236,11 +239,31 @@ impl Conversation {
 }
 
 /// Send one request and wait for greetd's reply to it.
-fn ask<S: Read + Write>(stream: &mut S, request: Request) -> Result<Response, AuthError> {
-    request
-        .write_to(stream)
-        .and_then(|()| Response::read_from(stream))
-        .map_err(|e| AuthError::Protocol(e.to_string()))
+fn ask<S: Read + Write>(stream: &mut S, mut request: Request) -> Result<Response, AuthError> {
+    let sent = send(stream, &request);
+    if let Request::PostAuthMessageResponse {
+        response: Some(answer),
+    } = &mut request
+    {
+        answer.zeroize();
+    }
+    sent.and_then(|()| Response::read_from(stream).map_err(|e| e.to_string()))
+        .map_err(AuthError::Protocol)
+}
+
+/// greetd's format: the length as a native 32-bit number, then JSON. The library's
+/// own writer would leave the password behind in memory it has freed.
+fn send<S: Write>(stream: &mut S, request: &Request) -> Result<(), String> {
+    // Room for the longest answer, with every byte escaped.
+    let mut json = Zeroizing::new(Vec::with_capacity(4096));
+    serde_json::to_writer(&mut *json, request).map_err(|e| e.to_string())?;
+    let length = u32::try_from(json.len()).map_err(|e| e.to_string())?;
+
+    stream
+        .write_all(&length.to_ne_bytes())
+        .and_then(|()| stream.write_all(&json))
+        .and_then(|()| stream.flush())
+        .map_err(|e| e.to_string())
 }
 
 /// Drop the half-made session. Waiting for the reply matters: until greetd has
@@ -286,7 +309,7 @@ mod tests {
         });
         let request = LoginRequest {
             username: "alice".into(),
-            password: password.into(),
+            password: Zeroizing::new(password.into()),
             cmd: vec!["sway".into()],
             env: vec!["XDG_SESSION_TYPE=wayland".into()],
         };
@@ -350,7 +373,7 @@ mod tests {
                 secret: false
             }
         );
-        login.answer("123456".into());
+        login.answer(Zeroizing::new("123456".into()));
         assert_eq!(next(&login), LoginEvent::Finished(Ok(())));
         assert_eq!(
             answers(&greetd.join().unwrap()),
@@ -413,7 +436,7 @@ mod tests {
         let (ours, mut theirs) = UnixStream::pair().unwrap();
         let request = LoginRequest {
             username: "alice".into(),
-            password: String::new(),
+            password: Zeroizing::default(),
             cmd: vec!["sway".into()],
             env: Vec::new(),
         };
@@ -445,7 +468,7 @@ mod tests {
             let (ours, theirs) = UnixStream::pair().unwrap();
             let request = LoginRequest {
                 username: "alice".into(),
-                password: "x".into(),
+                password: Zeroizing::new("x".into()),
                 cmd: Vec::new(),
                 env: Vec::new(),
             };

@@ -15,12 +15,17 @@ use crate::util::{get_login_users, read_sessions};
 use color_eyre::Result;
 use ratatui::crossterm::event as term_event;
 use ratatui::{DefaultTerminal, Terminal, backend::Backend};
+use rustix::process::{DumpableBehavior, set_dumpable_behavior};
 use std::io::{Write, stdout};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 fn main() -> Result<()> {
     color_eyre::install()?;
+
+    // The password passes through this process. Keep it out of crash dumps, and
+    // keep other programs of the same user from reading it.
+    let _ = set_dumpable_behavior(DumpableBehavior::NotDumpable);
 
     let sessions = read_sessions();
     // From here on, a problem is shown on the login screen. Exiting would only
