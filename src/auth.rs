@@ -27,9 +27,9 @@ pub enum AuthError {
 }
 
 impl AuthError {
-    /// PAM's own name for "wrong user name or password".
     pub fn is_wrong_password(&self) -> bool {
-        matches!(self, AuthError::AuthFailed(msg) if msg.ends_with("AUTH_ERR"))
+        matches!(self, AuthError::AuthFailed(msg)
+            if msg.ends_with("AUTH_ERR") || msg.ends_with("USER_UNKNOWN"))
     }
 }
 
@@ -37,7 +37,16 @@ impl fmt::Display for AuthError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             _ if self.is_wrong_password() => write!(f, "Wrong user name or password"),
-            AuthError::AuthFailed(msg) => write!(f, "Login refused: {msg}"),
+            // greetd passes on PAM's name for the reason, as in "pam_acct_mgmt: ACCT_EXPIRED".
+            AuthError::AuthFailed(msg) => match msg.rsplit(' ').next() {
+                Some("NEW_AUTHTOK_REQD") => {
+                    write!(f, "The password has expired. Change it on another console.")
+                }
+                Some("ACCT_EXPIRED") => write!(f, "This account has expired"),
+                Some("MAXTRIES") => write!(f, "Too many attempts"),
+                Some("PERM_DENIED") => write!(f, "This account may not log in here"),
+                _ => write!(f, "Login refused: {msg}"),
+            },
             AuthError::Connection(msg) => write!(f, "Cannot reach greetd: {msg}"),
             AuthError::Protocol(msg) => write!(f, "greetd error: {msg}"),
             AuthError::InvalidSession(msg) => write!(f, "Cannot start the session: {msg}"),
@@ -420,6 +429,20 @@ mod tests {
         let requests = greetd.join().unwrap();
         assert_eq!(answers(&requests), [None]);
         assert!(matches!(requests.last(), Some(Request::CancelSession)));
+    }
+
+    #[test]
+    fn known_reasons_are_put_into_words() {
+        let text = |msg: &str| AuthError::AuthFailed(msg.to_string()).to_string();
+        assert_eq!(
+            text("pam_authenticate: AUTH_ERR"),
+            "Wrong user name or password"
+        );
+        assert_eq!(
+            text("pam_acct_mgmt: ACCT_EXPIRED"),
+            "This account has expired"
+        );
+        assert_eq!(text("pam_x: NEW_THING"), "Login refused: pam_x: NEW_THING");
     }
 
     #[test]
