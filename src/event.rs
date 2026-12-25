@@ -1,5 +1,5 @@
 use crate::app::{AppState, AuthState};
-use crate::power::{PowerAction, power};
+use crate::power::PowerAction;
 use crate::widgets::widget::InputField;
 #[cfg(debug_assertions)]
 use ratatui::crossterm::event::KeyModifiers;
@@ -14,6 +14,9 @@ pub enum Action {
 }
 pub fn handle_event(event: &Event, app_state: &mut AppState) -> Result<Action, color_eyre::Report> {
     if let Event::Key(key) = event {
+        if !matches!(key.code, KeyCode::F(1 | 2)) {
+            app_state.power.forget_question();
+        }
         match key.code {
             // Leaving the greeter would make greetd stop, so there is no quit key
             // on a real login screen, only when running `cargo run` by hand.
@@ -22,8 +25,8 @@ pub fn handle_event(event: &Event, app_state: &mut AppState) -> Result<Action, c
                 return Ok(Action::Quit);
             }
             KeyCode::Esc => app_state.cancel(),
-            KeyCode::F(1) => power(PowerAction::Shutdown),
-            KeyCode::F(2) => power(PowerAction::Reboot),
+            KeyCode::F(1) => app_state.power.press(PowerAction::Shutdown),
+            KeyCode::F(2) => app_state.power.press(PowerAction::Reboot),
             // Keys pressed while the system is checking are dropped, so an extra
             // Enter cannot start a second attempt.
             _ if app_state.is_busy()
@@ -129,5 +132,14 @@ mod tests {
             app_state.auth_state,
             AuthState::Failed(AuthError::InvalidSession(_))
         ));
+    }
+
+    #[test]
+    fn one_press_of_f1_only_asks() {
+        let mut app_state = app();
+        press(&mut app_state, KeyCode::F(1));
+        assert!(app_state.power.question().is_some());
+        press(&mut app_state, KeyCode::Down);
+        assert!(app_state.power.question().is_none());
     }
 }

@@ -61,7 +61,7 @@ fn run(mut terminal: DefaultTerminal, app_state: &mut AppState) -> Result<()> {
     let mut last_repaint = started;
 
     loop {
-        if app_state.poll_login() {
+        if app_state.poll() {
             remember_login(app_state);
             return Ok(());
         }

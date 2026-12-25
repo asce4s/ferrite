@@ -1,4 +1,5 @@
 use crate::auth::{AuthError, Login, LoginEvent, LoginRequest};
+use crate::power::Power;
 use crate::state::FerriteState;
 use crate::util::Session;
 use crate::widgets::{select::SelectField, text::TextField};
@@ -33,6 +34,7 @@ pub struct AppState {
     login: Option<Login>,
     /// A problem to show in the footer that is not about a login.
     pub notice: Option<String>,
+    pub power: Power,
 }
 
 impl AppState {
@@ -84,6 +86,7 @@ impl AppState {
             messages: Vec::new(),
             login: None,
             notice: None,
+            power: Power::default(),
         }
     }
 
@@ -146,8 +149,17 @@ impl AppState {
         }
     }
 
-    /// Take in what the running login has reported. Returns true once the
-    /// person is logged in and Ferrite should make way for their session.
+    /// Take in what happened in the background. Returns true once the person is
+    /// logged in and Ferrite should make way for their session.
+    pub fn poll(&mut self) -> bool {
+        if let Some(problem) = self.power.poll() {
+            self.notice = Some(problem);
+        }
+        self.poll_login()
+    }
+
+    /// Take in what the running login has reported. Returns true once
+    /// it has succeeded.
     pub fn poll_login(&mut self) -> bool {
         while let Some(event) = self.login.as_ref().and_then(Login::next_event) {
             match event {

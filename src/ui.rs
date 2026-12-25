@@ -100,6 +100,10 @@ fn title(auth_state: &AuthState) -> &'static str {
 
 /// The footer shows the host name unless there is something to tell.
 fn footer(app_state: &AppState) -> (Color, String) {
+    if let Some(question) = app_state.power.question() {
+        return (Color::Yellow, question);
+    }
+
     let mut lines = app_state.messages.clone();
     let mut color = Color::Yellow;
 
