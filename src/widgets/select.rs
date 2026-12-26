@@ -14,11 +14,18 @@ pub struct SelectField<T, F> {
     pub index: u8,
     pub items: Vec<T>,
     pub transform: F,
+    /// Shown when there is nothing to choose from.
+    pub placeholder: String,
 }
 
-impl<T, F> InputField<T> for SelectField<T, F>
+impl<T, F> SelectField<T, F> {
+    pub fn selected(&self) -> Option<&T> {
+        self.items.get(self.selected_idx)
+    }
+}
+
+impl<T, F> InputField for SelectField<T, F>
 where
-    T: Clone,
     F: Fn(&T) -> String,
 {
     fn handle_event(&mut self, focus_index: u8, event: &Event) {
@@ -62,10 +69,9 @@ where
         }
 
         let text = self
-            .items
-            .get(self.selected_idx)
+            .selected()
             .map(|item| (self.transform)(item))
-            .unwrap_or_else(|| String::from(""));
+            .unwrap_or_else(|| self.placeholder.clone());
 
         Paragraph::new(text).render(value, frame.buffer_mut());
 
@@ -78,16 +84,12 @@ where
             .title(self.label.clone())
             .render(area, frame.buffer_mut());
     }
-
-    fn get_value(&self) -> T {
-        self.items.get(self.selected_idx).unwrap().clone()
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ratatui::crossterm::event::{KeyModifiers, KeyEvent, KeyEventKind, KeyEventState};
+    use ratatui::crossterm::event::{KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};
 
     #[test]
     fn test_select_field_navigation() {
@@ -97,6 +99,7 @@ mod tests {
             index: 0,
             items: vec!["A".to_string(), "B".to_string(), "C".to_string()],
             transform: |s: &String| s.clone(),
+            placeholder: String::new(),
         };
 
         let right_event = Event::Key(KeyEvent {
@@ -138,15 +141,18 @@ mod tests {
     }
 
     #[test]
-    fn test_select_field_get_value() {
-        let select = SelectField {
+    fn test_select_field_selected() {
+        let mut select = SelectField {
             selected_idx: 1,
             label: "Test".to_string(),
             index: 0,
             items: vec!["A".to_string(), "B".to_string(), "C".to_string()],
             transform: |s: &String| s.clone(),
+            placeholder: String::new(),
         };
 
-        assert_eq!(select.get_value(), "B");
+        assert_eq!(select.selected().map(String::as_str), Some("B"));
+        select.items.clear();
+        assert_eq!(select.selected(), None);
     }
 }

@@ -1,6 +1,9 @@
-use anyhow::Ok;
 use serde::{Deserialize, Serialize};
-use std::{fs, io::Write, path::PathBuf};
+use std::{
+    fs,
+    io::{self, Write},
+    path::PathBuf,
+};
 use tempfile::NamedTempFile;
 
 #[derive(Serialize, Deserialize, Default, Debug)]
@@ -8,6 +11,8 @@ pub struct FerriteState {
     pub version: u8,
     pub last_user: Option<String>,
     pub last_session: Option<String>,
+    /// Names can repeat or change, so the file is what counts when it is known.
+    pub last_session_file: Option<PathBuf>,
 }
 
 pub fn state_path() -> PathBuf {
@@ -21,7 +26,7 @@ pub fn load_state(path: PathBuf) -> FerriteState {
         .unwrap_or_default()
 }
 
-pub fn save_state(state: &FerriteState, path: PathBuf) -> anyhow::Result<()> {
+pub fn save_state(state: &FerriteState, path: PathBuf) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?
     }
@@ -30,7 +35,7 @@ pub fn save_state(state: &FerriteState, path: PathBuf) -> anyhow::Result<()> {
 
     let parent = path
         .parent()
-        .ok_or_else(|| anyhow::anyhow!("Invalid path: no parent directory"))?;
+        .ok_or_else(|| io::Error::other("the path has no parent directory"))?;
     let mut tmp = NamedTempFile::new_in(parent)?;
     tmp.write_all(json.as_bytes())?;
     tmp.flush()?;
@@ -53,6 +58,7 @@ mod tests {
             version: 2,
             last_user: Some("alice".to_string()),
             last_session: Some("gnome".to_string()),
+            last_session_file: Some("/s/gnome.desktop".into()),
         };
 
         save_state(&state, state_file.clone()).unwrap();
@@ -74,5 +80,18 @@ mod tests {
         assert_eq!(loaded.version, 0);
         assert_eq!(loaded.last_user, None);
         assert_eq!(loaded.last_session, None);
+    }
+
+    #[test]
+    fn a_state_file_from_an_older_version_still_loads() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("state.json");
+        let old = r#"{"version":1,"last_user":"alice","last_session":"Sway"}"#;
+        fs::write(&path, old).unwrap();
+
+        let state = load_state(path);
+        assert_eq!(state.last_user.as_deref(), Some("alice"));
+        assert_eq!(state.last_session.as_deref(), Some("Sway"));
+        assert_eq!(state.last_session_file, None);
     }
 }
